@@ -462,3 +462,70 @@ test("an active member editing preferences stays active", async () => {
     notion.restore();
   }
 });
+
+// --------------------------------------------------------------------------
+// A pause or cadence change answers with the member alone.
+//
+// These saves used to answer with a full session, which re-read and re-swept
+// every posting and wrote missing briefs before replying. That was the nine
+// seconds a member waited for Pause. The dashboard now asks for a delivery-only
+// answer and keeps the job list it already holds.
+// --------------------------------------------------------------------------
+
+test("a delivery-only pause never reads the member's postings", async () => {
+  const notion = stubNotion();
+  try {
+    const response = await post({
+      session_token: await sessionToken(),
+      frequency: "Paused",
+      delivery_only: true,
+    });
+    const body = await response.json();
+
+    assert.equal(body.ok, true);
+    assert.equal(body.mode, "paused");
+    assert.equal(patchedStatus(notion), "Paused");
+    assert.equal(body.member.email, "alex@example.com");
+    assert.equal(body.jobs, undefined);
+    assert.ok(body.session_token);
+    assert.equal(notion.queries, 0);
+  } finally {
+    notion.restore();
+  }
+});
+
+test("a delivery-only cadence change resumes a paused member without reading postings", async () => {
+  const notion = stubNotion({
+    candidate: candidatePage({ Status: { type: "select", select: { name: "Paused" } } }),
+  });
+  try {
+    const response = await post({
+      session_token: await sessionToken(),
+      frequency: "Weekly",
+      delivery_only: true,
+    });
+    const body = await response.json();
+
+    assert.equal(body.ok, true);
+    assert.equal(patchedStatus(notion), "Active");
+    assert.equal(body.mode, "updated");
+    assert.equal(body.jobs, undefined);
+    assert.equal(notion.queries, 0);
+  } finally {
+    notion.restore();
+  }
+});
+
+test("a pause without the delivery-only flag still answers with a full session", async () => {
+  const notion = stubNotion();
+  try {
+    const response = await post({ session_token: await sessionToken(), frequency: "Paused" });
+    const body = await response.json();
+
+    assert.equal(body.ok, true);
+    assert.ok(Array.isArray(body.jobs));
+    assert.equal(notion.queries, 1);
+  } finally {
+    notion.restore();
+  }
+});

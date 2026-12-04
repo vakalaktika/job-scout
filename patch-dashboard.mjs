@@ -2125,10 +2125,161 @@ patch(
   "css",
 );
 
+// ---------------------------------------------------------------------------
+// Pausing emails gave no sign it was working.
+//
+// A pause, a resume or a cadence change took around nine seconds, and the
+// controls looked exactly the same the whole time: the buttons were disabled but
+// had no disabled styling, and the label never changed. Members clicked again,
+// and when the save finally landed the button under their cursor had become
+// "Resume", so a stray click undid the pause they had just made.
+//
+// The control that was pressed now says what it is doing ("Pausing…",
+// "Resuming…", "Saving…"), is marked aria-busy, and every delivery control looks
+// unavailable until the save returns. A ref guards the handler as well, because
+// two clicks inside one render both see the old disabled flag and could each
+// send a request. The state is not flipped optimistically: an early "Resume"
+// is exactly the button members hit by accident.
+//
+// The request also asks for a delivery-only answer. The Worker used to answer a
+// pause with a whole session (every posting re-read, links re-swept, missing
+// briefs written by the model), which is where the nine seconds went. The app
+// merges the smaller answer into the session it already holds, and still accepts
+// a full session from a Worker that has not been redeployed.
+// ---------------------------------------------------------------------------
+
+patch(
+  "track which delivery control is saving",
+  "[m,g]=W.useState(!1),[b,v]=W.useState(",
+  '[m,g]=W.useState(!1),[__jsDeliveryPending,__jsSetDeliveryPending]=W.useState(""),' +
+    "__jsDeliveryLock=W.useRef(!1),[b,v]=W.useState(",
+);
+
+patch(
+  "guard the delivery save and name what is pending",
+  "le=async(ue,z=!1)=>{g(!0);try{",
+  'le=async(ue,z=!1,__jsWhat="")=>{if(__jsDeliveryLock.current)return;' +
+    "__jsDeliveryLock.current=!0,g(!0),__jsSetDeliveryPending(__jsWhat||(z?\"pause\":ue));try{",
+);
+
+patch(
+  "release the delivery save guard",
+  "finally{g(!1)}},J=async",
+  'finally{__jsDeliveryLock.current=!1,g(!1),__jsSetDeliveryPending("")}},J=async',
+);
+
+patch(
+  "ask the worker for a delivery-only answer",
+  "body:JSON.stringify({access_code:t,session_token:n," +
+    'frequency:z?"Paused":ue==="Three times a day"?"3x daily":ue})',
+  "body:JSON.stringify({access_code:t,session_token:n," +
+    'frequency:z?"Paused":ue==="Three times a day"?"3x daily":ue,delivery_only:!0})',
+);
+
+// A delivery-only answer carries the member record and a fresh session token but
+// no job list, so it is merged into the session rather than replacing it.
+patch(
+  "merge a delivery-only answer into the session",
+  'onDelivery:__jsE=>{__jsE&&__jsE.member&&(g(__jsE),x(__jsE),',
+  "onDelivery:__jsE=>{__jsE&&__jsE.member&&(" +
+    "g(__jsP=>Array.isArray(__jsE.jobs)||!__jsP?__jsE:{...__jsP,...__jsE}),x(__jsE),",
+);
+
+patch(
+  "show progress on the settings pause button",
+  'disabled:m,onClick:()=>le(x,!b),whileTap:{scale:.97},transition:La,children:b?"Resume":"Pause"})',
+  'disabled:m,"aria-busy":__jsDeliveryPending==="pause"||__jsDeliveryPending==="resume",' +
+    'onClick:()=>le(x,!b,b?"resume":"pause"),whileTap:{scale:.97},transition:La,' +
+    'children:__jsDeliveryPending==="pause"?"Pausing…":__jsDeliveryPending==="resume"?"Resuming…":b?"Resume":"Pause"})',
+);
+
+patch(
+  "show progress on the sidebar pause button",
+  'disabled:m,onClick:()=>le(x,!b),whileTap:{scale:.97},transition:La,' +
+    'children:[b?Y.jsx(WL,{size:16,weight:"fill"}):Y.jsx(jL,{size:16,weight:"fill"}),b?"Resume emails":"Pause emails"]',
+  'disabled:m,"aria-busy":__jsDeliveryPending==="pause"||__jsDeliveryPending==="resume",' +
+    'onClick:()=>le(x,!b,b?"resume":"pause"),whileTap:{scale:.97},transition:La,' +
+    'children:[b?Y.jsx(WL,{size:16,weight:"fill"}):Y.jsx(jL,{size:16,weight:"fill"}),' +
+    '__jsDeliveryPending==="pause"?"Pausing emails…":__jsDeliveryPending==="resume"?"Resuming emails…":' +
+    'b?"Resume emails":"Pause emails"]',
+);
+
+patch(
+  "show progress on the cadence choices",
+  'onClick:()=>le(ue),whileTap:{scale:.98},transition:La,' +
+    'children:[Y.jsx("span",{children:ue}),!b&&x===ue?Y.jsx(Jd,{size:19,weight:"fill"}):null]',
+  '"aria-busy":__jsDeliveryPending===ue,onClick:()=>le(ue,!1,ue),whileTap:{scale:.98},transition:La,' +
+    'children:[Y.jsx("span",{children:ue}),__jsDeliveryPending===ue?' +
+    'Y.jsx("span",{className:"choice-pending",children:"Saving…"}):' +
+    '!b&&x===ue?Y.jsx(Jd,{size:19,weight:"fill"}):null]',
+);
+
+// The delivery controls had no disabled look at all. While a save runs, the one
+// that was pressed keeps full strength and a progress cursor; the rest dim.
+patch(
+  "style delivery controls while a save runs",
+  ".pause-panel button{flex:0 0 auto;min-height:44px;border:1px solid rgba(159,83,69,.32);" +
+    "border-radius:8px;background:transparent;color:#7e4639;padding:10px 12px;" +
+    "font-size:var(--text-label);font-weight:600}",
+  ".pause-panel button{flex:0 0 auto;min-height:44px;border:1px solid rgba(159,83,69,.32);" +
+    "border-radius:8px;background:transparent;color:#7e4639;padding:10px 12px;" +
+    "font-size:var(--text-label);font-weight:600}" +
+    ".pause-panel button:disabled,.pause-button:disabled,.choice-row:disabled{cursor:not-allowed}" +
+    ".pause-panel button:disabled:not([aria-busy=true]),.pause-button:disabled:not([aria-busy=true])," +
+    ".choice-row:disabled:not([aria-busy=true]){opacity:.55}" +
+    ".pause-panel button[aria-busy=true],.pause-button[aria-busy=true],.choice-row[aria-busy=true]{cursor:progress}" +
+    ".choice-pending{color:var(--ink-soft);font-size:var(--text-label);font-weight:600}" +
+    ".choice-row.selected .choice-pending{color:#fff}",
+  "css",
+);
+
+// ---------------------------------------------------------------------------
+// The toast ran off the side of a phone.
+//
+// The toast was centred with left:50% and transform:translate(-50%), but it is
+// animated by framer-motion, which writes its own inline transform and wipes the
+// translate out. The toast therefore started at the middle of the screen. On a
+// desktop that only pushed it right; on a phone, where it is the full width less
+// 32px, half of it sat off screen with the text centred out of sight.
+//
+// It is now centred without a transform: pinned between left and right insets
+// with auto margins, as wide as its text and never wider than the viewport, and
+// clear of the home indicator and notches. Text starts at the left edge rather
+// than being centred inside a full-width bar.
+// ---------------------------------------------------------------------------
+
+patch(
+  "centre the toast without a transform",
+  ".toast{position:fixed;bottom:25px;left:50%;z-index:10;display:flex;align-items:center;gap:8px;" +
+    "transform:translate(-50%);border-radius:9px;background:var(--ink);color:#fff;padding:12px 14px;" +
+    "box-shadow:0 14px 32px #211f1c2e;font-size:var(--text-label);font-weight:600}",
+  ".toast{position:fixed;bottom:calc(25px + env(safe-area-inset-bottom,0px));" +
+    "left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));" +
+    "z-index:10;display:flex;align-items:center;gap:8px;box-sizing:border-box;width:max-content;" +
+    "max-width:min(560px,100% - max(16px,env(safe-area-inset-left,0px)) - max(16px,env(safe-area-inset-right,0px)));" +
+    "margin:0 auto;border-radius:9px;background:var(--ink);color:#fff;padding:12px 14px;" +
+    "box-shadow:0 14px 32px #211f1c2e;font-size:var(--text-label);font-weight:600;line-height:1.4;" +
+    "text-align:left;overflow-wrap:anywhere}" +
+    ".toast svg{flex:0 0 auto}",
+  "css",
+);
+
+patch(
+  "fit the toast to a phone",
+  ".toast{bottom:17px;width:calc(100% - 32px);justify-content:center;text-align:center}",
+  ".toast{bottom:calc(17px + env(safe-area-inset-bottom,0px));padding:11px 12px}",
+  "css",
+);
+
 // A few later patches intentionally extend an earlier replacement. Their full
 // replacement string is no longer present after extension, so use a narrow,
 // behavior-specific marker to preserve idempotency without undoing the extension.
 const idempotencyMarkers = new Map([
+  [
+    "send only frequency when changing cadence",
+    'frequency:z?"Paused":ue==="Three times a day"?"3x daily":ue',
+  ],
+  ["pass the delivery sync callback from the app", "onDelivery:__jsE=>{__jsE&&__jsE.member&&("],
   [
     "poll first-scout status and refresh matches once complete",
     "__jsTimer=window.setInterval(__jsPoll,5000)",
