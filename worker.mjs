@@ -2133,6 +2133,31 @@ async function sessionResponse(env, candidate, extra = {}) {
   };
 }
 
+// The answer to a pause, a resume or a cadence change made from the dashboard.
+// Those saves only move the member record, but they used to answer with a whole
+// session: every posting re-read from Notion, apply links and liveness re-swept
+// over the network, and missing briefs written by the model, all before the
+// button could say it was done. Members waited around nine seconds for a pause
+// to land. The dashboard already holds the job list, so it asks for the member
+// record and a fresh session token and merges them into what it has.
+async function deliveryResponse(env, candidate, extra = {}) {
+  const member = memberState(candidate);
+  const isAdmin = await isAdminCandidate(env, candidate);
+  const sessionExpiresAt = new Date(Date.now() + SESSION_SECONDS * 1000).toISOString();
+  const sessionToken = await issueToken(
+    env,
+    { purpose: "session", member_id: candidate.id, email: member.email },
+    SESSION_SECONDS,
+  );
+  return {
+    ok: true,
+    member: { ...member, is_admin: isAdmin },
+    session_token: sessionToken,
+    session_expires_at: sessionExpiresAt,
+    ...extra,
+  };
+}
+
 async function authenticatedCandidate(env, sessionToken) {
   let auth;
   try {
@@ -2556,12 +2581,16 @@ export default {
         return json(await sessionResponse(env, candidate, { mode: "created" }));
       }
 
+      // A pause or cadence change from the dashboard asks for the member record
+      // alone; see deliveryResponse.
+      const respond = payload.delivery_only === true ? deliveryResponse : sessionResponse;
+
       if (String(payload.frequency || "") === "Paused") {
         await notion(env, `pages/${linked}`, "PATCH", {
           properties: { Status: { select: { name: "Paused" } } },
         });
         return json(
-          await sessionResponse(env, await notion(env, `pages/${linked}`, "GET"), { mode: "paused" }),
+          await respond(env, await notion(env, `pages/${linked}`, "GET"), { mode: "paused" }),
         );
       }
 
@@ -2590,7 +2619,7 @@ export default {
         await replaceResumeBlocks(env, linked, payload.resume_text);
       }
       const candidate = await notion(env, `pages/${linked}`, "GET");
-      return json(await sessionResponse(env, candidate, { mode: "updated" }));
+      return json(await respond(env, candidate, { mode: "updated" }));
     } catch (error) {
       console.error("worker_request_failed", {
         name: String(error?.name || "Error").slice(0, 80),

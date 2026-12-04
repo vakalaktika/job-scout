@@ -209,3 +209,22 @@ test("the setup wizard is fully named and reachable by thumb on every step", asy
   await expect(page.getByRole("heading", { name: /Where should the search focus/ })).toBeVisible();
   await expectAccessible(page);
 });
+
+// The toast was centred with a transform that its own animation overwrote, so
+// on a phone half of it hung off the right edge with the message out of sight.
+test("the confirmation toast fits inside a phone screen", async ({ page }) => {
+  await openDashboard(page);
+  await page.getByRole("button", { name: "Open account menu" }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Job emails are paused.");
+  // Let the entrance animation settle before measuring.
+  await page.waitForTimeout(600);
+  const box = await toast.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width - 8);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+});

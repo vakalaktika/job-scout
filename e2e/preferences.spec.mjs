@@ -125,3 +125,30 @@ test("a paused member is told so in the editor and resumes by choosing a rhythm"
   expect(state.member.status).toBe("Active");
   expect(state.member.frequency).toBe("Weekly");
 });
+
+// A pause used to take around nine seconds with no sign it was working, and the
+// button under the cursor became "Resume" the moment it landed, so a second click
+// undid the pause. The pressed control now says what it is doing and nothing can
+// be sent again until the save returns, and the answer no longer costs the job list.
+test("pausing says it is working, sends once, and keeps the job list", async ({ page, request }) => {
+  await resetWorker(request, { delays: { preferences: 1500 } });
+  await openDashboard(page);
+  await expect(page.getByText("Senior Product Designer 1").first()).toBeVisible();
+
+  await page.getByRole("button", { name: /Pause emails/i }).click();
+  const pending = page.getByRole("button", { name: /Pausing emails/i });
+  await expect(pending).toBeVisible();
+  await expect(pending).toBeDisabled();
+  await expect(pending).toHaveAttribute("aria-busy", "true");
+
+  await expect(page.getByRole("button", { name: /Resume emails/i })).toBeEnabled();
+  await expect(page.getByText(/Job emails are paused/i).first()).toBeVisible();
+  await expect(page.getByText("Senior Product Designer 1").first()).toBeVisible();
+
+  const state = await workerState(request);
+  const saves = state.requests.filter((entry) => entry.action === "preferences");
+  expect(saves).toHaveLength(1);
+  expect(saves[0].payload.frequency).toBe("Paused");
+  expect(saves[0].payload.delivery_only).toBe(true);
+  expect(state.member.status).toBe("Paused");
+});

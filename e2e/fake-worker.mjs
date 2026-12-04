@@ -282,10 +282,18 @@ async function handleApi(payload) {
   }
 
   // The bare preference save, which is also how cadence and pause are written.
+  // The dashboard's delivery controls ask for the member alone, as the Worker
+  // answers them, so the app has to keep the job list it already holds.
   const frequency = String(payload.frequency || "");
+  const respond = (extra) => {
+    const full = sessionResponse(extra);
+    if (payload.delivery_only !== true) return full;
+    const { jobs, hidden_count, last_run_at, first_scout, ...member } = full;
+    return member;
+  };
   if (frequency === "Paused") {
     state.member = { ...state.member, status: "Paused" };
-    return [200, sessionResponse({ mode: "paused" })];
+    return [200, respond({ mode: "paused" })];
   }
   const resumesDelivery = ["3x daily", "Daily", "Weekly"].includes(frequency);
   // A member with no record yet is being created by this very call, which is how
@@ -301,7 +309,7 @@ async function handleApi(payload) {
     ...(resumesDelivery ? { frequency } : {}),
     ...(payload.regions ? { regions: payload.regions } : {}),
   };
-  return [200, sessionResponse({ mode: created ? "created" : "updated" })];
+  return [200, respond({ mode: created ? "created" : "updated" })];
 }
 
 const serve = async (request, response) => {
